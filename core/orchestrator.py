@@ -1,3 +1,4 @@
+
 from agents.analyst import AnalystAgent
 from agents.developer import DeveloperAgent
 from agents.tester import TesterAgent
@@ -19,6 +20,26 @@ class IOSAOrchestrator:
         print("[IOSA] Analyst Agent siap.")
         print("[IOSA] Developer Agent siap.")
         print("[IOSA] Tester Agent siap.")
+        print("[IOSA] Memory System siap.")
+
+    # ==========================================
+    # SAVE WORK HISTORY
+    # ==========================================
+
+    def save_history(
+        self,
+        instruction,
+        response,
+        project="IOSA",
+        status="completed"
+    ):
+
+        return self.memory.save(
+            instruction=instruction,
+            response=response,
+            project=project,
+            status=status
+        )
 
     # ==========================================
     # ANALYSIS ONLY
@@ -32,12 +53,27 @@ class IOSAOrchestrator:
 
         response = self.analyst.analyze(instruction)
 
-        self.memory.save(
-            instruction,
-            response
+        if (
+            not response
+            or "IOSA tidak berhasil mendapatkan respons" in response
+            or "IOSA mengalami kesalahan" in response
+        ):
+
+            status = "failed"
+
+        else:
+
+            status = "completed"
+
+        self.save_history(
+            instruction=instruction,
+            response=response,
+            project="IOSA",
+            status=status
         )
 
         print("[IOSA] Analisis selesai.")
+        print(f"[IOSA] Memory Status: {status}")
 
         return response
 
@@ -57,9 +93,7 @@ class IOSAOrchestrator:
 
         print("\n[WORKFLOW 1/3] ANALYSIS")
 
-        analysis = self.analyst.analyze(
-            instruction
-        )
+        analysis = self.analyst.analyze(instruction)
 
         if not analysis:
 
@@ -68,9 +102,11 @@ class IOSAOrchestrator:
                 "Analyst Agent gagal melakukan analisis."
             )
 
-            self.memory.save(
+            self.save_history(
                 instruction,
-                final_result
+                final_result,
+                project=filename,
+                status="failed"
             )
 
             return final_result
@@ -88,9 +124,11 @@ class IOSAOrchestrator:
                 + analysis
             )
 
-            self.memory.save(
+            self.save_history(
                 instruction,
-                final_result
+                final_result,
+                project=filename,
+                status="failed"
             )
 
             return final_result
@@ -135,9 +173,11 @@ yang telah dianalisis.
                 + development
             )
 
-            self.memory.save(
+            self.save_history(
                 instruction,
-                final_result
+                final_result,
+                project=filename,
+                status="failed"
             )
 
             return final_result
@@ -150,9 +190,7 @@ yang telah dianalisis.
 
         repair_attempts = 0
 
-        testing = self.tester.test_file(
-            filename
-        )
+        testing = self.tester.test_file(filename)
 
         print("\n[IOSA] Hasil Testing:")
         print(testing)
@@ -163,8 +201,7 @@ yang telah dianalisis.
 
         while (
             "Status: LULUS" not in testing
-            and repair_attempts
-            < self.MAX_REPAIR_ATTEMPTS
+            and repair_attempts < self.MAX_REPAIR_ATTEMPTS
         ):
 
             repair_attempts += 1
@@ -179,8 +216,6 @@ yang telah dianalisis.
 
             print("=" * 60)
 
-            # DEVELOPER MEMPERBAIKI
-
             repair_result = self.developer.repair_file(
                 filename,
                 testing
@@ -189,25 +224,17 @@ yang telah dianalisis.
             print("\n[IOSA] Hasil Auto Repair:")
             print(repair_result)
 
-            # Jika perbaikan gagal, hentikan loop
-
             if "AUTO REPAIR BERHASIL" not in repair_result:
 
-                print(
-                    "\n[IOSA] Auto Repair gagal."
-                )
+                print("\n[IOSA] Auto Repair gagal.")
 
                 break
-
-            # TESTER MENGUJI KEMBALI
 
             print(
                 "\n[IOSA] Menjalankan pengujian ulang..."
             )
 
-            testing = self.tester.test_file(
-                filename
-            )
+            testing = self.tester.test_file(filename)
 
             print("\n[IOSA] Hasil Retest:")
             print(testing)
@@ -217,6 +244,8 @@ yang telah dianalisis.
         # --------------------------------------
 
         if "Status: LULUS" in testing:
+
+            status = "completed"
 
             final_result = (
                 "WORKFLOW SELESAI\n\n"
@@ -234,6 +263,8 @@ yang telah dianalisis.
 
         else:
 
+            status = "needs_review"
+
             final_result = (
                 "WORKFLOW SELESAI\n\n"
                 "Status: PERLU PERBAIKAN\n\n"
@@ -248,11 +279,18 @@ yang telah dianalisis.
                 + testing
             )
 
-        self.memory.save(
-            instruction,
-            final_result
+        # --------------------------------------
+        # SAVE FINAL MEMORY
+        # --------------------------------------
+
+        self.save_history(
+            instruction=instruction,
+            response=final_result,
+            project=filename,
+            status=status
         )
 
         print("\n[IOSA] Workflow selesai.")
+        print(f"[IOSA] Memory Status: {status}")
 
         return final_result

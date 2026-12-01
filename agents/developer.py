@@ -20,34 +20,60 @@ class DeveloperAgent:
     def create_file(self, filename, instruction):
 
         print("\n[IOSA Developer] Memahami tugas...")
+        print("[IOSA Developer] Mencari pengalaman Memory...")
         print("[IOSA Developer] Merancang kode...")
         print("[IOSA Developer] Menghubungi IOSA Brain...")
 
         prompt = f"""
 Kamu adalah IOSA Developer Agent.
 
-Tugas:
-Membuat kode program lengkap.
+ROLE:
+{self.role}
+
+TUGAS:
+Membuat kode program lengkap berdasarkan
+instruksi System Owner.
 
 NAMA FILE:
 {filename}
 
-INSTRUKSI:
+INSTRUKSI OWNER:
 {instruction}
 
-ATURAN:
+PENGGUNAAN MEMORY:
+
+Gunakan pengalaman proyek sebelumnya
+yang relevan sebagai referensi.
+
+Ketentuan:
+- Utamakan instruksi Owner saat ini.
+- Jangan menyalin kesalahan proyek lama.
+- Jangan menganggap file lama sebagai
+  file yang sedang dikerjakan.
+- Jangan mengarang fitur yang tidak diminta.
+
+ATURAN PEMBANGUNAN:
+
 - Buat kode lengkap, bukan potongan.
 - Jangan menambahkan penjelasan.
 - Fokus hanya pada satu file.
+- Perhatikan validasi input.
+- Perhatikan penanganan kesalahan.
+- Gunakan struktur kode yang jelas.
 - Jangan mengklaim kode sudah diuji.
-- Gunakan format penanda berikut secara tepat.
+- Jangan memberikan Markdown code fence.
+
+Gunakan format penanda berikut:
 
 <<<IOSA_CODE>>>
 (kode program lengkap)
 <<<END_IOSA_CODE>>>
 """
 
-        generated_code = self.brain.think(prompt)
+        generated_code = self.brain.think(
+            prompt,
+            memory_query=instruction
+        )
 
         if not generated_code:
             return "Developer Agent gagal mendapatkan kode."
@@ -79,6 +105,27 @@ ATURAN:
             return "Kode yang dihasilkan kosong."
 
         print("[IOSA Developer] Kode berhasil dibuat.")
+        print("[IOSA Developer] Memvalidasi sintaks...")
+
+        try:
+
+            compile(
+                code,
+                filename,
+                "exec"
+            )
+
+        except SyntaxError as error:
+
+            return (
+                "PEMBANGUNAN GAGAL\n\n"
+                "Kode memiliki Syntax Error.\n"
+                f"Baris: {error.lineno}\n"
+                f"Pesan: {error.msg}\n\n"
+                "File tidak disimpan."
+            )
+
+        print("[IOSA Developer] Sintaks valid.")
         print("[IOSA Developer] Menyimpan file...")
 
         result = self.workspace.create_file(
@@ -96,7 +143,8 @@ ATURAN:
                 f"Lokasi: {result['path']}\n"
                 f"Ukuran: {result['size']} byte\n\n"
                 "Kode berhasil disimpan di workspace IOSA.\n"
-                "Kode belum dijalankan atau diuji."
+                "Sintaks Python valid.\n"
+                "Program belum diuji secara fungsional."
             )
 
         return (
@@ -125,13 +173,14 @@ ATURAN:
             )
 
         print("[IOSA Developer] Menganalisis error...")
+        print("[IOSA Developer] Mencari pengalaman Memory...")
         print("[IOSA Developer] Merancang perbaikan...")
         print("[IOSA Developer] Menghubungi IOSA Brain...")
 
         prompt = f"""
 Kamu adalah IOSA Developer Agent.
 
-Tugas:
+TUGAS:
 Memperbaiki kode program yang mengalami kesalahan.
 
 NAMA FILE:
@@ -143,6 +192,11 @@ KODE SAAT INI:
 LAPORAN TESTER:
 {error_report}
 
+PENGGUNAAN MEMORY:
+
+Gunakan pengalaman perbaikan sebelumnya
+jika relevan dengan kesalahan saat ini.
+
 ATURAN:
 - Perbaiki penyebab kesalahan.
 - Pertahankan fitur yang sudah ada.
@@ -152,6 +206,7 @@ ATURAN:
 - Jangan berikan penjelasan.
 - Jangan berikan Markdown code fence.
 - Jangan mengklaim program sudah berhasil diuji.
+- Pertahankan kompatibilitas kode.
 - Gunakan format penanda berikut secara tepat.
 
 <<<IOSA_CODE>>>
@@ -159,7 +214,15 @@ ATURAN:
 <<<END_IOSA_CODE>>>
 """
 
-        generated_code = self.brain.think(prompt)
+        memory_query = (
+            f"Perbaikan program {filename}. "
+            f"Kesalahan: {error_report}"
+        )
+
+        generated_code = self.brain.think(
+            prompt,
+            memory_query=memory_query
+        )
 
         if not generated_code:
 

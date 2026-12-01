@@ -1,0 +1,471 @@
+
+import json
+import re
+import shutil
+import tempfile
+import uuid
+
+from datetime import datetime
+from pathlib import Path
+
+
+class IOSAMemory:
+
+    STOPWORDS = {
+        "dan", "yang", "untuk", "dari", "dengan",
+        "pada", "adalah", "atau", "dalam", "ini",
+        "itu", "saya", "kamu", "buat", "membuat",
+        "agar", "bisa", "akan", "sudah", "belum",
+        "ke", "di", "ada", "sebagai", "secara"
+    }
+
+    FAILURE_MARKERS = (
+        "iosa tidak berhasil mendapatkan respons",
+        "iosa mengalami kesalahan",
+        "503 unavailable",
+        "404 not_found",
+        "429 resource_exhausted",
+        "resource_exhausted",
+        "api key not valid",
+        "invalid api key",
+        "permission denied"
+    )
+
+    def __init__(self):
+
+        self.project_root = Path(__file__).resolve().parents[1]
+        self.memory_dir = self.project_root / "memory"
+
+        self.memory_dir.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        self.memory_file = self.memory_dir / "data.json"
+        self.backup_file = self.memory_dir / "data_backup.json"
+
+        if not self.memory_file.exists():
+
+            self.memory_file.write_text(
+                "[]",
+                encoding="utf-8"
+            )
+
+    # ==========================================
+    # LOAD MEMORY
+    # ==========================================
+
+    def load(self):
+
+        try:
+
+            content = self.memory_file.read_text(
+                encoding="utf-8"
+            )
+
+            data = json.loads(content)
+
+            if not isinstance(data, list):
+                raise ValueError(
+                    "Format memory harus berupa JSON list."
+                )
+
+            for index, record in enumerate(data):
+
+                if not isinstance(record, dict):
+                    raise ValueError(
+                        f"Data memory ke-{index + 1} tidak valid."
+                    )
+
+                if "instruction" not in record:
+                    raise ValueError(
+                        f"Data memory ke-{index + 1} tidak memiliki instruction."
+                    )
+
+                if "response" not in record:
+                    raise ValueError(
+                        f"Data memory ke-{index + 1} tidak memiliki response."
+                    )
+
+            return data
+
+        except json.JSONDecodeError as error:
+
+            raise RuntimeError(
+                "File memory rusak atau format JSON tidak valid. "
+                "Data asli tidak diubah. Periksa file backup."
+            ) from error
+
+        except FileNotFoundError:
+
+            return []
+
+    # ==========================================
+    # BACKUP MEMORY
+    # ==========================================
+
+    def create_backup(self):
+
+        if not self.memory_file.exists():
+            return False
+
+        try:
+
+            shutil.copy2(
+                self.memory_file,
+                self.backup_file
+            )
+
+            return True
+
+        except OSError as error:
+
+            raise RuntimeError(
+                f"Gagal membuat backup memory: {error}"
+            ) from error
+
+    # ==========================================
+    # SAVE MEMORY
+    # ==========================================
+
+    def save(
+        self,
+        instruction,
+        response,
+        project="default",
+        status="completed"
+    ):
+
+        data = self.load()
+
+        record = {
+            "id": str(uuid.uuid4()),
+            "timestamp": datetime.now().astimezone().isoformat(
+                timespec="seconds"
+            ),
+            "project": str(project),
+            "status": str(status),
+            "instruction": str(instruction),
+            "response": str(response)
+        }
+
+        data.append(record)
+
+        self.create_backup()
+
+        temporary_file = None
+
+        try:
+
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                suffix=".tmp",
+                prefix="iosa_memory_",
+                dir=self.memory_dir,
+                delete=False
+            ) as file:
+
+                temporary_file = Path(file.name)
+
+                json.dump(
+                    data,
+                    file,
+                    indent=4,
+                    ensure_ascii=False
+                )
+
+            temporary_file.replace(
+                self.memory_file
+            )
+
+            return record
+
+        except OSError as error:
+
+            if temporary_file and temporary_file.exists():
+                temporary_file.unlink()
+
+            raise RuntimeError(
+                f"Gagal menyimpan memory IOSA: {error}"
+            ) from error
+
+    # ==========================================
+    # SHOW HISTORY
+    # ==========================================
+
+    def show_history(self):
+
+        history = self.load()
+
+        if not history:
+            return "Belum ada riwayat."
+
+        return history
+
+    # ==========================================
+    # GET RECENT HISTORY
+    # ==========================================
+
+    def get_recent(self, limit=10):
+
+        history = self.load()
+
+        if not isinstance(limit, int) or limit < 1:
+            return []
+
+        return history[-limit:]
+
+    # ==========================================
+    # SEARCH HISTORY
+    # ==========================================
+
+    def search(self, keyword):
+
+        if not keyword:
+            return []
+
+        history = self.load()
+
+        keyword = str(keyword).lower()
+
+        results = []
+
+        for record in history:
+
+            instruction = str(
+                record.get("instruction", "")
+            ).lower()
+
+            response = str(
+                record.get("response", "")
+            ).lower()
+
+            project = str(
+                record.get("project", "")
+            ).lower()
+
+            if (
+                keyword in instruction
+                or keyword in response
+                or keyword in project
+            ):
+
+                results.append(record)
+
+        return results
+
+    # ==========================================
+    # MEMORY FILTERING
+    # ==========================================
+
+    def _is_failed_record(self, record):
+
+        status = str(
+            record.get("status", "")
+        ).strip().lower()
+
+        failed_statuses = {
+            "failed",
+            "error",
+            "failure"
+        }
+
+        if status in failed_statuses:
+            return True
+
+        response = str(
+            record.get("response", "")
+        ).lower()
+
+        instruction = str(
+            record.get("instruction", "")
+        ).lower()
+
+        combined_text = response + "\n" + instruction
+
+        for marker in self.FAILURE_MARKERS:
+
+            if marker in combined_text:
+                return True
+
+        return False
+
+    def _is_usable_experience(self, record):
+
+        if not isinstance(record, dict):
+            return False
+
+        if self._is_failed_record(record):
+            return False
+
+        response = str(
+            record.get("response", "")
+        ).strip()
+
+        if not response:
+            return False
+
+        return True
+
+    # ==========================================
+    # TOKENIZE TEXT
+    # ==========================================
+
+    def _tokenize(self, text):
+
+        words = re.findall(
+            r"[a-zA-Z0-9_]+",
+            str(text).lower()
+        )
+
+        return {
+            word for word in words
+            if len(word) >= 3
+            and word not in self.STOPWORDS
+        }
+
+    # ==========================================
+    # GET RELEVANT MEMORY
+    # ==========================================
+
+    def get_relevant(self, query, limit=5):
+
+        if not isinstance(limit, int) or limit < 1:
+            return []
+
+        query_words = self._tokenize(query)
+
+        if not query_words:
+            return []
+
+        history = self.load()
+
+        scored_records = []
+
+        for index, record in enumerate(history):
+
+            # Jangan gunakan riwayat kegagalan
+            # sebagai pengalaman kerja yang berhasil.
+            if not self._is_usable_experience(record):
+                continue
+
+            instruction = str(
+                record.get("instruction", "")
+            )
+
+            response = str(
+                record.get("response", "")
+            )
+
+            project = str(
+                record.get("project", "")
+            )
+
+            instruction_words = self._tokenize(
+                instruction
+            )
+
+            response_words = self._tokenize(
+                response
+            )
+
+            project_words = self._tokenize(
+                project
+            )
+
+            # Instruksi memiliki bobot tertinggi.
+            score = (
+                len(query_words & instruction_words) * 3
+                + len(query_words & project_words) * 2
+                + len(query_words & response_words)
+            )
+
+            if score > 0:
+
+                scored_records.append({
+                    "score": score,
+                    "index": index,
+                    "record": record
+                })
+
+        # Skor tertinggi didahulukan.
+        # Jika skor sama, riwayat terbaru didahulukan.
+        scored_records.sort(
+            key=lambda item: (
+                item["score"],
+                item["index"]
+            ),
+            reverse=True
+        )
+
+        return [
+            item["record"]
+            for item in scored_records[:limit]
+        ]
+
+    # ==========================================
+    # BUILD MEMORY CONTEXT
+    # ==========================================
+
+    def build_context(self, query, limit=5):
+
+        relevant = self.get_relevant(
+            query,
+            limit=limit
+        )
+
+        if not relevant:
+
+            return (
+                "Tidak ditemukan riwayat pekerjaan "
+                "yang relevan dengan instruksi ini."
+            )
+
+        context = [
+            "RIWAYAT PENGALAMAN IOSA:",
+            "",
+            "Berikut riwayat pekerjaan terdahulu "
+            "yang relevan dan lolos penyaringan."
+        ]
+
+        for number, record in enumerate(
+            relevant,
+            start=1
+        ):
+
+            context.append(
+                f"\nRIWAYAT {number}"
+            )
+
+            context.append(
+                f"Project: {record.get('project') or 'Tidak diketahui'}"
+            )
+
+            context.append(
+                f"Status: {record.get('status') or 'Riwayat lama'}"
+            )
+
+            context.append(
+                f"Instruksi: {record.get('instruction', '')}"
+            )
+
+            response = str(
+                record.get("response", "")
+            )
+
+            # Batasi panjang respons agar konteks tidak terlalu besar.
+            if len(response) > 1200:
+                response = response[:1200] + "..."
+
+            context.append(
+                f"Hasil: {response}"
+            )
+
+        context.append(
+            "\nCATATAN: Riwayat ini adalah pengalaman "
+            "sebelumnya, bukan bukti bahwa tugas baru "
+            "sudah dikerjakan."
+        )
+
+        return "\n".join(context)

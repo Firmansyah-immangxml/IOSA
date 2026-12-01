@@ -23,3 +23,5 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+memory/data_backup.json
