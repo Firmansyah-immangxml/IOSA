@@ -196,7 +196,7 @@ class TesterAgent:
                     "Status: LULUS\n"
                     "Proses: Selesai\n"
                     f"Exit Code: {result.returncode}\n\n"
-                    "OUTPUT PROGRAM:\n"
+                    "OUTPUT PROG RAM:\n"
                     f"{stdout[:5000] or '(Tidak ada output)'}"
                 )
 
